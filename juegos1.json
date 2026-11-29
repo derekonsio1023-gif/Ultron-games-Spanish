@@ -1931,14 +1931,19 @@
         "img": "https://static.wikia.nocookie.net/skate/images/7/7d/Skate_3.jpg/revision/latest?cb=20220715005550",
         "url": "https://raw.githack.com/derekonsio1023-gif/Ultron-games-Spanish/refs/heads/main/Games/Skate%203/index.html"
     },
-    "446": {
+    "447": {
         "titulo": "Idle Mining Empire",
         "img": "https://img.poki-cdn.com/cdn-cgi/image/q=78,scq=50,width=1200,height=1200,fit=cover,f=png/5c4239ad22ce9b302ca8158adbcd9c02/idle-mining-empire-logo.png",
         "url": "https://raw.githack.com/derekonsio1023-gif/Ultron-IdleMiningEmpire/refs/heads/gh-pages/index.html"
     },
-    "446": {
+    "448": {
         "titulo": "Grand Theft Auto 1",
         "img": "https://sm.ign.com/ign_es/photo/e/every-gta-/every-gta-game-ranked_37jh.jpg",
         "url": "https://raw.githack.com/derekonsio1023-gif/Ultron-GTA1/refs/heads/gh-pages/index.html"
+    },
+    "449": {
+        "titulo": "Tank Stars",
+        "img": "https://img.poki-cdn.com/cdn-cgi/image/q=78,scq=50,width=1200,height=1200,fit=cover,f=png/16b55f8555672385fe26077067f75da6/tank-stars-logo.png",
+        "url": "https://raw.githack.com/derekonsio1023-gif/Ultron-Tank-Stars/refs/heads/main/index.html"
     }
 }
