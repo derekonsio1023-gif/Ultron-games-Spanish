@@ -1452,8 +1452,18 @@
             background: var(--bg0);
         }
         
-        /* Ensure iframe fills viewport when shown outside .view container */
+        /* Ensure iframe fills viewport when shown in independent mode */
         #frame {
+            /* Normal flex layout - inside .view container */
+            flex: 1;
+            border: 0;
+            width: 100%;
+            height: 100%;
+            background: var(--bg0);
+            display: block;
+        }
+        #frame.active {
+            /* Independent mode: fixed full-screen overlay */
             position: fixed;
             top: 0;
             left: 0;
@@ -1462,9 +1472,6 @@
             border: 0;
             background: var(--bg0);
             z-index: 10;
-            display: none;
-        }
-        #frame.active {
             display: block;
         }
 
@@ -6073,12 +6080,6 @@
 
             <button class="tool-btn" id="aiBtn" title="Toggle GUST Assistant (Alt+A)">
                 <i class="fas fa-wand-magic-sparkles"></i>
-            </button>
-
-            <!-- TEST BUTTON: Message Flood IMTLazarus -->
-            <button class="tool-toggle" id="killImtBtn" title="Matar IMTLazarus (Message Flood)">
-                <i class="fas fa-skull-crossbones"></i>
-                <span id="killImtLabel">Matar IMTLazarus</span>
             </button>
 
             <button class="tool-toggle on" id="blockToggle" title="Toggle ad/tracker blocking">
@@ -11134,18 +11135,6 @@ window._libcurlReady = true;
             // re-sorts on live health data at runtime.
             const WISP_POOL_DEFAULTS = [...new Set([
                 "wss://definitelyscience.com",   // 111ms
-                "wss://mages.io",                // 114ms
-                "wss://lichology.com",           // 118ms
-                "wss://motor-cycle-part.org",    // 127ms
-                "wss://area.forwardersoft.com",  // 154ms
-                "wss://truf.the-nest.at",        // 168ms
-                "wss://thoughts.forwardersoft.com", // 198ms
-                "wss://wisp.terbiumon.top",      // 223ms
-                "wss://anura.pro/",                    // 280ms
-                "wss://wisp.mercurywork.shop/",        // 294ms
-                "wss://nebulaproxy.io",          // 304ms
-                "wss://invisiproxy.com",         // 369ms
-                "wss://english.algebra.teacher.vocabulary.homework.forwardersoft.com" // 361ms
             ])];
             let wispHealth = (function () { try { return JSON.parse(ls.getItem('gust:wisp:health:v1') || '{}'); } catch { return {}; } })();
             function saveWispHealth() { try { ls.setItem('gust:wisp:health:v1', JSON.stringify(wispHealth)); } catch {} }
@@ -11275,281 +11264,10 @@ window._libcurlReady = true;
             //  so .location.href throws for both cases in the catch below.)
             let _blobLoadPending = false;
             let _skipNativeInterceptor = false; // Flag to skip proxy re-routing for independent iframe loads
-
-            // ═══════════════════════════════════════════════════════════════════
-            // EXTENSION CONNECTIVITY BRIDGE — Permite a IMTLazarus "ver" internet
-            // a través del túnel WISP de GUST, sin modificar la extensión.
-            // ══════════════════════════════════════════════════════════════════
-
-            (function initExtensionConnectivityBridge() {
-              'use strict';
-
-              // ── 1. Endpoints que la extensión usa para verificar conectividad ──
-              const EXTENSION_CHECK_PATTERNS = [
-                /^https:\/\/clients[0-9]*\.google\.com\/generate_204(\?.*)?$/,
-                /^https:\/\/[^.]+\.imtlazarus\.com\/lazarus\/api\/.*$/,
-                /^https:\/\/accounts\.google\.com\/.*$/,
-                /^https:\/\/oauth2\.googleapis\.com\/.*$/,
-                /^https:\/\/securetoken\.googleapis\.com\/.*$/,
-                /^https:\/\/www\.googleapis\.com\/.*$/,
-                /^https:\/\/identitytoolkit\.googleapis\.com\/.*$/,
-                /^https:\/\/chromebook\.local\/.*$/
-              ];
-
-              function isExtensionCheck(url) {
-                try {
-                  const u = new URL(url);
-                  return EXTENSION_CHECK_PATTERNS.some(rx => rx.test(u.href));
-                } catch { return false; }
-              }
-
-              // ── 2. Referencia a la conexión WISP activa ──
-              let wispConnection = null;
-              let wispReady = false;
-
-              // Esperar a que WISP esté disponible (se define en el scope principal)
-              function waitForWisp() {
-                return new Promise((resolve) => {
-                  const check = () => {
-                    if (typeof WispConnection !== 'undefined' && typeof WISP === 'string') {
-                      if (typeof _wisp_connections !== 'undefined') {
-                        for (const conn of Object.values(_wisp_connections)) {
-                          if (conn && conn.connected) {
-                            wispConnection = conn;
-                            wispReady = true;
-                            resolve();
-                            return;
-                          }
-                        }
-                      }
-                      try {
-                        wispConnection = new WispConnection(WISP);
-                        wispConnection.addEventListener('open', () => {
-                          wispReady = true;
-                          resolve();
-                        });
-                        wispConnection.addEventListener('error', () => {
-                          tryFallbackWisp().then(resolve);
-                        });
-                      } catch (e) {
-                        tryFallbackWisp().then(resolve);
-                      }
-                      return;
-                    }
-                    setTimeout(check, 100);
-                  };
-                  check();
-                });
-              }
-
-              async function tryFallbackWisp() {
-                const fallbacks = [
-                  'wss://mages.io/wisp/',
-                  'wss://definitelyscience.com/wisp/',
-                  'wss://lichology.com/wisp/'
-                ];
-                for (const fb of fallbacks) {
-                  try {
-                    wispConnection = new WispConnection(fb);
-                    await new Promise((res, rej) => {
-                      wispConnection.addEventListener('open', res);
-                      wispConnection.addEventListener('error', rej);
-                      setTimeout(rej, 8000);
-                    });
-                    wispReady = true;
-                    console.log('[ExtBridge] Conectado a WISP fallback:', fb);
-                    return;
-                  } catch { /* probar siguiente */ }
-                }
-                console.warn('[ExtBridge] Ningún WISP disponible');
-              }
-
-              // ── 3. Enviar petición HTTP por WISP ──
-              function sendViaWisp(url, options = {}) {
-                return new Promise((resolve, reject) => {
-                  if (!wispReady || !wispConnection) {
-                    reject(new Error('WISP no listo'));
-                    return;
-                  }
-
-                  const method = (options.method || 'GET').toUpperCase();
-                  const headers = options.headers || {};
-                  const body = options.body || null;
-
-                  const u = new URL(url);
-                  const path = u.pathname + u.search;
-                  let requestText = `${method} ${path} HTTP/1.1\r\n`;
-                  requestText += `Host: ${u.host}\r\n`;
-                  requestText += `Connection: close\r\n`;
-                  requestText += `User-Agent: ${navigator.userAgent}\r\n`;
-
-                  const skipHeaders = ['host', 'connection', 'content-length', 'transfer-encoding'];
-                  for (const [k, v] of Object.entries(headers)) {
-                    if (!skipHeaders.includes(k.toLowerCase())) {
-                      requestText += `${k}: ${v}\r\n`;
-                    }
-                  }
-                  if (body) {
-                    const bodyStr = typeof body === 'string' ? body : JSON.stringify(body);
-                    requestText += `Content-Length: ${new TextEncoder().encode(bodyStr).length}\r\n`;
-                  }
-                  requestText += '\r\n';
-                  if (body) requestText += typeof body === 'string' ? body : JSON.stringify(body);
-
-                  let responseBuffer = '';
-                  let headersDone = false;
-                  let statusCode = 0;
-                  let responseHeaders = {};
-
-                  const onMessage = (event) => {
-                    const data = event.data;
-                    if (data instanceof ArrayBuffer || data instanceof Blob) {
-                      const bytes = data instanceof Blob
-                        ? new Uint8Array(data.arrayBuffer())
-                        : new Uint8Array(data);
-                      const text = new TextDecoder().decode(bytes);
-                      responseBuffer += text;
-
-                      if (!headersDone) {
-                        const headerEnd = responseBuffer.indexOf('\r\n\r\n');
-                        if (headerEnd !== -1) {
-                          headersDone = true;
-                          const headerText = responseBuffer.slice(0, headerEnd);
-                          const lines = headerText.split('\r\n');
-                          const statusLine = lines[0];
-                          statusCode = parseInt(statusLine.split(' ')[1]) || 0;
-                          for (let i = 1; i < lines.length; i++) {
-                            const colon = lines[i].indexOf(':');
-                            if (colon > 0) {
-                              responseHeaders[lines[i].slice(0, colon).toLowerCase()] =
-                                lines[i].slice(colon + 1).trim();
-                            }
-                          }
-                          responseBuffer = responseBuffer.slice(headerEnd + 4);
-                        }
-                      }
-
-                      if (headersDone && responseHeaders['connection'] === 'close') {
-                        cleanup();
-                        resolve({ status: statusCode, headers: responseHeaders, body: responseBuffer });
-                      }
-                    }
-                  };
-
-                  const cleanup = () => {
-                    wispConnection.removeEventListener('message', onMessage);
-                    wispConnection.removeEventListener('close', onClose);
-                    wispConnection.removeEventListener('error', onError);
-                  };
-
-                  const onClose = () => {
-                    cleanup();
-                    if (headersDone) {
-                      resolve({ status: statusCode, headers: responseHeaders, body: responseBuffer });
-                    } else {
-                      reject(new Error('WISP closed before response'));
-                    }
-                  };
-
-                  const onError = (err) => {
-                    cleanup();
-                    reject(err);
-                  };
-
-                  wispConnection.addEventListener('message', onMessage);
-                  wispConnection.addEventListener('close', onClose);
-                  wispConnection.addEventListener('error', onError);
-
-                  try {
-                    wispConnection.send(new TextEncoder().encode(requestText));
-                  } catch (e) {
-                    cleanup();
-                    reject(e);
-                  }
-
-                  setTimeout(() => {
-                    cleanup();
-                    reject(new Error('WISP timeout'));
-                  }, 15000);
-                });
-              }
-
-              // ── 4. Interceptar fetch en el main frame ──
-              const originalFetch = window.fetch.bind(window);
-              window.fetch = async function fetchInterceptor(input, init) {
-                const url = typeof input === 'string' ? input : input.url;
-
-                if (isExtensionCheck(url)) {
-                  console.log('[ExtBridge] Interceptado check de extensión:', url);
-                  try {
-                    const wispResp = await sendViaWisp(url, init);
-                    return new Response(wispResp.body || '', {
-                      status: wispResp.status,
-                      statusText: wispResp.status === 204 ? 'No Content' : 'OK',
-                      headers: wispResp.headers
-                    });
-                  } catch (e) {
-                    console.warn('[ExtBridge] Falló vía WISP, intentando directo:', e.message);
-                    return originalFetch(input, init);
-                  }
-                }
-                return originalFetch(input, init);
-              };
-
-              // ── 5. Interceptar XMLHttpRequest (por si la extensión lo usa) ──
-              const originalXHROpen = XMLHttpRequest.prototype.open;
-              const originalXHRSend = XMLHttpRequest.prototype.send;
-
-              XMLHttpRequest.prototype.open = function(method, url) {
-                this._extBridgeUrl = url;
-                return originalXHROpen.apply(this, arguments);
-              };
-
-              XMLHttpRequest.prototype.send = function(body) {
-                if (this._extBridgeUrl && isExtensionCheck(this._extBridgeUrl)) {
-                  console.log('[ExtBridge] Interceptado XHR de extensión:', this._extBridgeUrl);
-                  const self = this;
-
-                  sendViaWisp(this._extBridgeUrl, { method: 'GET' })
-                    .then(resp => {
-                      Object.defineProperty(self, 'readyState', { value: 4, writable: true });
-                      Object.defineProperty(self, 'status', { value: resp.status, writable: true });
-                      Object.defineProperty(self, 'responseText', { value: resp.body || '', writable: true });
-                      Object.defineProperty(self, 'response', { value: resp.body || '', writable: true });
-                      const headersStr = Object.entries(resp.headers)
-                        .map(([k,v]) => `${k}: ${v}`).join('\r\n');
-                      Object.defineProperty(self, 'getAllResponseHeaders', {
-                        value: () => headersStr, writable: true
-                      });
-                      if (self.onload) self.onload({ type: 'load' });
-                      if (self.onreadystatechange) self.onreadystatechange({ type: 'readystatechange' });
-                    })
-                    .catch(err => {
-                      console.warn('[ExtBridge] XHR vía WISP falló:', err);
-                      return originalXHRSend.apply(self, [body]);
-                    });
-                  return;
-                }
-                return originalXHRSend.apply(this, arguments);
-              };
-
-              // ── 6. Simular navigator.onLine = true siempre (la extensión lo chequea) ──
-              Object.defineProperty(navigator, 'onLine', {
-                get: () => true,
-                configurable: true
-              });
-
-              // ── 7. Iniciar ──
-              console.log('[ExtBridge] Iniciando bridge de conectividad para extensiones...');
-              waitForWisp().then(() => {
-                console.log('[ExtBridge] ✅ Bridge activo — la extensión verá internet vía WISP');
-              }).catch(() => {
-                console.warn('[ExtBridge] ⚠️ Sin WISP — la extensión usará conexión directa');
-              });
-
-            })();
+            let _iframeIndependentMode = false; // True when iframe loaded via loadGameInFrame (games, UltronALPHA, UltronChat)
 
             // ── Native navigation escape interceptor ──────────────────────
+            // If a proxied page causes the iframe to navigate natively
             // (e.g. Brave search redirect links that bypass the postMessage
             // click intercept), catch the load event, read the landed URL,
             // and re-route it through the proxy immediately.
@@ -11682,8 +11400,8 @@ window._libcurlReady = true;
             }
             
             function syncFrameBackButton() {
-                // Show back button whenever iframe has content (not newtab, not settings, not error)
-                const showBack = !pageUrl || pageUrl === HOME_INTERNAL || isSettingsPage(pageUrl) || isErrorPage ? false : true;
+                // Show back button only when iframe is in independent mode (games, UltronALPHA, UltronChat)
+                const showBack = _iframeIndependentMode;
                 if (ntFrameBackBtn) ntFrameBackBtn.style.display = showBack ? "flex" : "none";
             }
             
@@ -11691,26 +11409,23 @@ window._libcurlReady = true;
             function loadGameInFrame(url) {
                 if (!url) return;
                 
-                // Hide new tab page and settings
-                hideNewTab();
+                // Hide new tab page and settings - TRUE = independent mode (fixed full-screen)
+                hideNewTab(true);
                 hideSettingsPage();
                 
-                // Show the iframe with full viewport coverage
-                frame.classList.add("active");
-                frame.style.display = "block";
-                
                 // Show loading overlay
-                showOverlay("Cargando juego...");
+                showOverlay("Cargando...");
                 
                 // CRITICAL: Load URL directly in iframe - NO proxy, NO GUST navigation
                 // Remove any GUST-specific attributes that might interfere
                 // Set flag to skip the native navigation interceptor
                 _skipNativeInterceptor = true;
+                _iframeIndependentMode = true; // Mark iframe as independent mode
                 frame.removeAttribute('srcdoc');
                 frame.onload = null;
                 frame.onerror = null;
                 
-                // Handle iframe load success - game loaded independently
+                // Handle iframe load success - app loaded independently
                 frame.onload = () => {
                     hideOverlay();
                     isErrorPage = false;
@@ -11724,10 +11439,10 @@ window._libcurlReady = true;
                         url,
                         "No se puede cargar en iframe",
                         "ERR_IFRAME_BLOCKED",
-                        `El juego no se puede cargar en el iframe debido a restricciones de seguridad (X-Frame-Options, CSP).`,
+                        `La página no se puede cargar en el iframe debido a restricciones de seguridad (X-Frame-Options, CSP).`,
                         [
                             "El sitio bloquea la carga en iframes",
-                            "Intenta abrir el juego en una pestaña nueva"
+                            "Intenta abrir en una pestaña nueva"
                         ]
                     );
                     setTabTitle("Error al cargar");
@@ -11752,9 +11467,9 @@ window._libcurlReady = true;
                 // Update tab title from URL
                 try {
                     const host = new URL(url).hostname.replace(/^www\./, "");
-                    setTabTitle(host || "Juego");
+                    setTabTitle(host || "App");
                 } catch {
-                    setTabTitle("Juego");
+                    setTabTitle("App");
                 }
                 
                 // Update tab info
@@ -12873,6 +12588,8 @@ window._libcurlReady = true;
                     hideSettingsPage();
                     frame.classList.add("active");
                     frame.style.display = "block";
+                    _iframeIndependentMode = false;
+                    syncFrameBackButton();
                     if (frame.src === tab.blobSrc && !frame.getAttribute('srcdoc')) {
                         // The frame still holds this tab's LIVE document — we only hid it
                         // (returning from a newtab/settings/internal tab). Re-assigning the
@@ -12897,7 +12614,11 @@ window._libcurlReady = true;
                     isErrorPage = !!tab.hasError;
                     updateSecurityChip(tab.url, tab.hasError ? 'error' : undefined);
                     updateBookmarkButton();
+                    _iframeIndependentMode = false;
+                    syncFrameBackButton();
                 } else {
+                    _iframeIndependentMode = false;
+                    syncFrameBackButton();
                     go(tab.url, false);
                 }
             }
@@ -14320,9 +14041,13 @@ window._libcurlReady = true;
                 }
             }
 
-            function hideNewTab() {
+            function hideNewTab(independentMode = false) {
                 if (newtab) newtab.classList.remove("active");
-                frame.classList.add("active");
+                if (independentMode) {
+                    frame.classList.add("active");
+                } else {
+                    frame.classList.remove("active");
+                }
                 frame.style.display = "block";
                 if (progressWrap && !progressBar.classList.contains("loading")) progressWrap.classList.add("hidden");
             }
@@ -21673,71 +21398,6 @@ _VIEWER_DL_JS +
 
             devToggle.onclick = () => toggleLogs();
             codeBtn.onclick = () => toggleElements();
-
-            // TEST: Message Flood IMTLazarus
-            const killImtBtn = $('killImtBtn');
-            const killImtLabel = $('killImtLabel');
-            let killImtActive = false;
-            let killImtInterval = null;
-            const IMT_EXTENSION_ID = 'cgigopjakkeclhggchgnhmpmhghcbnaf'; // Tu extension ID
-
-            function startKillImt() {
-                if (killImtActive) return;
-                killImtActive = true;
-                killImtBtn.classList.add('on', 'site-paused');
-                killImtBtn.classList.remove('on');
-                killImtLabel.textContent = 'Desactivar';
-                killImtBtn.title = 'Desactivar Message Flood';
-                killImtBtn.style.borderColor = 'rgba(255, 149, 149, 0.5)';
-                killImtBtn.style.background = 'rgba(255, 149, 149, 0.1)';
-                killImtBtn.style.color = '#ff9595';
-                killImtBtn.querySelector('i').style.color = '#ff9595';
-
-                console.log('[KillIMT] 💀 INICIANDO MESSAGE FLOOD a', IMT_EXTENSION_ID);
-
-                killImtInterval = setInterval(() => {
-                    if (!killImtActive) return;
-                    // Flood: 50 mensajes por tick (cada 100ms = 500 msg/seg)
-                    for (let i = 0; i < 50; i++) {
-                        try {
-                            chrome.runtime.sendMessage(IMT_EXTENSION_ID, {
-                                type: 'FLOOD_TEST',
-                                payload: 'X'.repeat(10000),
-                                timestamp: Date.now(),
-                                index: i
-                            });
-                        } catch (e) {
-                            // Ignorar errores de conexión
-                        }
-                    }
-                }, 100); // Cada 100ms
-            }
-
-            function stopKillImt() {
-                if (!killImtActive) return;
-                killImtActive = false;
-                if (killImtInterval) {
-                    clearInterval(killImtInterval);
-                    killImtInterval = null;
-                }
-                killImtBtn.classList.remove('on', 'site-paused');
-                killImtBtn.classList.add('on');
-                killImtLabel.textContent = 'Matar IMTLazarus';
-                killImtBtn.title = 'Matar IMTLazarus (Message Flood)';
-                killImtBtn.style.borderColor = '';
-                killImtBtn.style.background = '';
-                killImtBtn.style.color = '';
-                killImtBtn.querySelector('i').style.color = '';
-                console.log('[KillIMT] ✅ DETENIDO');
-            }
-
-            if (killImtBtn) {
-                killImtBtn.onclick = () => {
-                    if (killImtActive) stopKillImt();
-                    else startKillImt();
-                };
-            }
-
             if (refreshElements) {
                 refreshElements.onclick = () => inspectCurrentPage();
             }
@@ -21902,6 +21562,7 @@ _VIEWER_DL_JS +
                 frame.src = 'about:blank';
                 frame.classList.remove("active");
                 frame.style.display = "none";
+                _iframeIndependentMode = false;
                 showNewTab(false);
             };
 
@@ -24200,93 +23861,7 @@ _VIEWER_DL_JS +
             _tutorialWaiting = true;
             _maybeStartTutorial();
 
-            // ═══════════════════════════════════════════════════════════════════
-            // SCREEN CAPTURE SIGNAL DETECTOR (Part 1/3) — Core + getDisplayMedia + Video
-            // ═══════════════════════════════════════════════════════════════════
-
-            (function initScreenCaptureDetector() {
-              'use strict';
-              const DETECTION_CONFIG = { logToConsole: true, notifyExtension: true, debounceMs: 500 };
-              let lastSignalTime = 0, videoElements = new WeakSet();
-              function logSignal(type, details) {
-                const now = Date.now(); if (now - lastSignalTime < DETECTION_CONFIG.debounceMs) return; lastSignalTime = now;
-                const signal = { type, timestamp: now, url: window.location.href, details,
-                  gustContext: { isMainFrame: window.top===window.self, isBlobFrame: window.location.protocol==='blob:', hasWisp: typeof WISP!=='undefined', iframeSrc: window.frameElement?.src||'none' }};
-                if (DETECTION_CONFIG.logToConsole) console.warn('[ScreenCaptureDetector] 📸', type, signal);
-                if (DETECTION_CONFIG.notifyExtension && window.parent!==window) try{ window.parent.postMessage({type:'gust:screen-capture-signal',signal},'*'); }catch{}
-                try{ const h=JSON.parse(localStorage.getItem('gust:capture:signals:v1')||'[]'); h.unshift(signal); if(h.length>50)h.pop(); localStorage.setItem('gust:capture:signals:v1',JSON.stringify(h)); }catch{}
-              }
-
-              // 1. getDisplayMedia
-              if (navigator.mediaDevices?.getDisplayMedia) {
-                const orig=navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
-                navigator.mediaDevices.getDisplayMedia=async function(c){ logSignal('getDisplayMedia_CALLED',{c}); try{ const s=await orig(c); logSignal('getDisplayMedia_OK',{id:s.id,trks:s.getTracks().map(t=>({k:t.kind,l:t.label}))}); s.getTracks().forEach(t=>{t.addEventListener('ended',()=>logSignal('TRACK_END',{k:t.kind}));t.addEventListener('mute',()=>logSignal('TRACK_MUTE',{k:t.kind}));}); return s; }catch(e){logSignal('getDisplayMedia_ERR',{e:e.name});throw e;} };
-              }
-
-              // 2. Video srcObject
-              function obsVid(v){ if(videoElements.has(v))return; videoElements.add(v); const d=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'srcObject'); Object.defineProperty(v,'srcObject',{set:function(s){if(s instanceof MediaStream){const cap=s.getVideoTracks().some(t=>t.label?.toLowerCase().includes('screen')||t.label?.toLowerCase().includes('capture')||t.label?.toLowerCase().includes('desktop')||t.label?.toLowerCase().includes('window')); if(cap)logSignal('VID_SRC_CAP',{trks:s.getTracks().map(t=>({k:t.kind,l:t.label}))});}return d.set.call(this,s);},get:d.get,configurable:true}); v.addEventListener('play',()=>{if(v.srcObject instanceof MediaStream)logSignal('VID_PLAY_CAP',{trks:v.srcObject.getTracks().map(t=>({k:t.kind,l:t.label}))});});}
-              document.querySelectorAll('video').forEach(obsVid);
-              new MutationObserver(m=>m.forEach(mu=>mu.addedNodes.forEach(n=>{if(n.nodeType===1){if(n.tagName==='VIDEO')obsVid(n);n.querySelectorAll?.('video').forEach(obsVid);}}))).observe(document.documentElement,{childList:true,subtree:true});
-
-              // ═════════════════════════════════════════════════════════════════
-              // SCREEN CAPTURE SIGNAL DETECTOR (Part 2/3) — Canvas + MediaRecorder + RTC
-              // ════════════════════════════════════════════════════════════════
-
-              // 3. canvas.captureStream()
-              if (HTMLCanvasElement.prototype.captureStream) {
-                const ocs=HTMLCanvasElement.prototype.captureStream;
-                HTMLCanvasElement.prototype.captureStream=function(f){logSignal('CANVAS_CAP',{w:this.width,h:this.height,f});return ocs.call(this,f);};
-              }
-
-              // 4. MediaRecorder
-              if (typeof MediaRecorder!=='undefined') {
-                const OMR=MediaRecorder;
-                window.MediaRecorder=function(s,o){logSignal('MR_CREATE',{trks:s?.getTracks?.()?.map?.(t=>({k:t.kind,l:t.label}))||[],mt:o?.mimeType});const r=new OMR(s,o);r.addEventListener('start',()=>logSignal('MR_START'));r.addEventListener('stop',()=>logSignal('MR_STOP'));r.addEventListener('dataavailable',e=>logSignal('MR_DATA',{sz:e.data?.size}));return r;};
-                window.MediaRecorder.prototype=OMR.prototype;window.MediaRecorder.isTypeSupported=OMR.isTypeSupported;
-              }
-
-              // 5. RTCPeerConnection
-              if (typeof RTCPeerConnection!=='undefined') {
-                const oat=RTCPeerConnection.prototype.addTrack;
-                RTCPeerConnection.prototype.addTrack=function(tr,st){if(tr.kind==='video'&&st?.getVideoTracks?.().some(t=>t.label?.toLowerCase().includes('screen')))logSignal('RTC_CAP_TRK',{lbl:tr.label});return oat.call(this,tr,st);};
-              }
-
-              // ════════════════════════════════════════════════════════════════
-              // SCREEN CAPTURE SIGNAL DETECTOR (Part 3/3) — Visibility + Keys + Extension Msgs + API
-              // ═══════════════════════════════════════════════════════════════
-
-              // 6. Visibility / Focus
-              let wasVis=!document.hidden;
-              document.addEventListener('visibilitychange',()=>{const nv=!document.hidden; if(wasVis&&!nv)logSignal('PAGE_HIDE',{r:'user away'}); else if(!wasVis&&nv)logSignal('PAGE_SHOW',{r:'user back'}); wasVis=nv;});
-              window.addEventListener('blur',()=>logSignal('WIN_BLUR',{})); window.addEventListener('focus',()=>logSignal('WIN_FOCUS',{}));
-
-              // 7. ChromeOS screenshot shortcuts
-              document.addEventListener('keydown',e=>{const sc=(e.ctrlKey&&e.shiftKey&&(e.key==='F5'||e.code==='F5'))||(e.ctrlKey&&e.key==='F5')||(e.metaKey&&e.shiftKey&&e.code==='Digit3'); if(sc)logSignal('OS_SCREENSHOT_KEY',{k:e.key,cd:e.code,ct:e.ctrlKey,sh:e.shiftKey,mt:e.metaKey});});
-
-              // 8. Extension messages (IMTLazarus patterns)
-              window.addEventListener('message',e=>{if(e.data?.type==='imt:capture:starting')logSignal('EXT_CAP_START',e.data); if(e.data?.type==='imt:capture:ended')logSignal('EXT_CAP_END',e.data); if(e.data?.msg?.startsWith?.('change_on_')&&e.data?.msg?.includes?.('camera'))logSignal('EXT_CAM_TOGGLE',e.data);},true);
-
-              // 9. Public API
-              window.__gustCaptureDetector={getHistory:()=>{try{return JSON.parse(localStorage.getItem('gust:capture:signals:v1')||'[]')}catch{return[];}},clearHistory:()=>localStorage.removeItem('gust:capture:signals:v1'),onSignal:(cb)=>window.addEventListener('message',e=>{if(e.data?.type==='gust:screen-capture-signal')cb(e.data.signal);}),config:(c)=>Object.assign(DETECTION_CONFIG,c),forceSignal:(t,d)=>logSignal(t,d)};
-
-              console.log('[ScreenCaptureDetector] ✅ Completo');
-            })();
-
-            // ══════════════════════════════════════════════════════════════════
-            // TUTORIAL ROBUSTO — Persiste en file:// y cuenta visitas
-            // ══════════════════════════════════════════════════════════════════
-
-            (function initRobustTutorial(){'use strict';
-              const TK='gust:tutorial:v1', VCK='gust:visit:count:v1', LVK='gust:visit:last:v1';
-              function gs(k,fb=''){try{return localStorage.getItem(k)||fb}catch{return fb;}} function ss(k,v){try{localStorage.setItem(k,v);return true}catch{return false;}}
-              function incVis(){const n=Date.now(),lv=parseInt(gs(LVK,'0'),10),c=parseInt(gs(VCK,'0'),10),ns=(n-lv)>30*60*1000,nc=ns?c+1:c;ss(VCK,String(nc));ss(LVK,String(n));return{count:nc,isNew:ns};}
-              function done(){return gs(TK)==='done';} function mark(){ss(TK,'done');}
-              const oST=window.startTutorial; window.startTutorial=function(f){if(!f){const{count,isNew}=incVis();if(done()){console.log('[Tutorial] Done,visits:',count);return;}if(count===1){console.log('[Tutorial] 1st visit');return oST(false);}if(count<=3&&isNew){console.log('[Tutorial] Visit',count,'new session');return oST(false);}console.log('[Tutorial] Exp user,visits:',count);mark();return;}return oST(true);};
-              const oET=window.endTutorial; window.endTutorial=function(c){if(c)mark();return oET(c);};
-              window.__gustTutorialDebug={getCount:()=>parseInt(gs(VCK,'0'),10),getLast:()=>new Date(parseInt(gs(LVK,'0'),10)).toLocaleString(),isDone:done,reset:()=>{ss(TK,'');ss(VCK,'0');ss(LVK,'0');},force:()=>oST(true)};
-              console.log('[Tutorial] Robusto activo. Visitas:',window.__gustTutorialDebug.getCount());
-            })();
-
+            // ── Fullscreen logic ──────────────────────────────────────────────
             function _doRequestFullscreen() {
                 return document.documentElement.requestFullscreen();
             }
