@@ -1,0 +1,1 @@
+import{n as e}from"./physics-CKg9grc-.js";var t=2,n=4,r=8,i=16,a=32,o=64,s=128,c=(e,t)=>(e<<16|t&65535)>>>0,l=c(t,65531),u=c(n,65501),d=c(r,65501),f=c(i,65535),p=c(a,65483),m=c(o,65361),h=c(o,65535),g=c(s,65535),_=c(s,65503),v=t=>t.shapeType()===e.ShapeType.TriMesh?p:l;export{h as a,g as c,u as i,f as l,l as n,m as o,d as r,_ as s,p as t,v as u};
