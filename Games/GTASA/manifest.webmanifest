@@ -3,8 +3,6 @@
   "short_name": "San Andreas",
   "description": "Grove Street, San Andreas, in the browser: the native world, played with touch controls or a game controller.",
   "categories": ["games"],
-  "start_url": ".",
-  "scope": ".",
   "display": "fullscreen",
   "orientation": "landscape",
   "background_color": "#151d19",
