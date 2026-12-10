@@ -21,7 +21,7 @@
       if (!new URLSearchParams(location.search).has('sceneTest')) {
         const url = new URL('./play/world-start.scene.bin', location.href).href;
         const controller = new AbortController();
-        const response = fetch(url, { signal: controller.signal });
+        const response = fetch(url, { signal: controller.signal, credentials: 'omit' });
         response.catch(() => {});
         window.__startScenePack = { url, response, controller };
       }
