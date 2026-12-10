@@ -25,6 +25,14 @@
         response.catch(() => {});
         window.__startScenePack = { url, response, controller };
       }
+      // Unregister any existing Service Worker (was removed but may be cached in browser)
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then(function(registrations) {
+          for (let registration of registrations) {
+            registration.unregister();
+          }
+        });
+      }
     </script>
     <script type="module" crossorigin src="./assets/game-D-keQDxO.js"></script>
     <link rel="modulepreload" crossorigin href="./assets/rolldown-runtime-DK3Fl9T5.js">
